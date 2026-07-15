@@ -52,11 +52,6 @@ shared.
 
 Public, United States only for version 1.0.0.
 
-## Trader status
-
-Non-trader, provided the extension remains a free personal project outside the
-publisher's trade, business, craft, or profession.
-
 ## Store assets
 
 - Icon: `icons/icon-128.png`
