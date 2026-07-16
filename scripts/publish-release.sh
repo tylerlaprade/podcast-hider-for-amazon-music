@@ -13,10 +13,11 @@ if [[ -f "${root_dir}/.env" ]]; then
 fi
 
 : "${EXTENSION_ID:?missing in .env}"
+: "${PUBLISHER_ID:?missing in .env}"
 : "${CLIENT_ID:?missing in .env}"
 : "${CLIENT_SECRET:?missing in .env}"
 : "${REFRESH_TOKEN:?missing in .env}"
 
 archive="$("${root_dir}/scripts/build-release.sh")"
 
-npx --yes chrome-webstore-upload-cli@3 --source "${archive}" --extension-id "${EXTENSION_ID}"
+npx --yes chrome-webstore-upload-cli@4 --source "${archive}" --extension-id "${EXTENSION_ID}"
