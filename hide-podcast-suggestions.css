@@ -1,0 +1,28 @@
+/* Light-DOM rules. hide-podcast-suggestions.js injects the shadow-DOM
+   variant of these rules (using :host-context for the page gate) into every
+   open shadow root, and toggles data-hide-podcast-suggestions on <html> —
+   present everywhere except directly-visited /podcasts pages, which the
+   README promises remain usable. Keep the two in sync. */
+a[role="button"][href="/podcasts"],
+li:has(a[role="button"][href="/podcasts"]) {
+  display: none !important;
+}
+
+/* Row blocks are music-container > div > music-shoveler[primary-text] with
+   card children carrying the linked page as a primary-href host attribute,
+   all in one tree. music-containers nest (an outer one wraps the whole
+   feed), so label-based hiding binds to the innermost container. Hiding the
+   whole container (not just the inner [role=group]) avoids leaving the
+   wrapper's empty spacing behind, and
+   primary-href identifies podcast tiles even in rows whose labels never say
+   "podcast" (e.g. "True Crime Editor's Picks"). A row collapses only when
+   every primary-href card in it is a podcast; mixed rows keep their music,
+   losing just the podcast tiles. */
+html[data-hide-podcast-suggestions] [role="group"][aria-label*="podcast" i],
+html[data-hide-podcast-suggestions] podcast-featured-play,
+html[data-hide-podcast-suggestions] [primary-href^="/podcasts/"],
+html[data-hide-podcast-suggestions] music-shoveler[primary-text*="podcast" i],
+html[data-hide-podcast-suggestions] music-container:not(:has(music-container)):has(music-shoveler[primary-text*="podcast" i]),
+html[data-hide-podcast-suggestions] music-container:has([primary-href^="/podcasts/"]):not(:has([primary-href]:not([primary-href^="/podcasts/"]))) {
+  display: none !important;
+}
