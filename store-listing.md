@@ -48,6 +48,10 @@ identify the Podcasts navigation, featured podcast hero, and podcast
 recommendation rows. Website content is never retained, transmitted, sold, or
 shared.
 
+## Privacy policy URL
+
+<https://github.com/tylerlaprade/podcast-hider-for-amazon-music/blob/main/PRIVACY.md>
+
 ## Distribution
 
 Public, United States only for version 1.0.0.
