@@ -18,7 +18,7 @@ personal information.
 1. Open `brave://extensions`.
 2. Turn on **Developer mode**.
 3. Click **Load unpacked**.
-4. Choose this `amazon-music-hide-podcast-suggestions` folder.
+4. Choose this `podcast-hider-for-amazon-music` folder.
 5. Reload `https://music.amazon.com/`.
 
 ## Install in Chrome
