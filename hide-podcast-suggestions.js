@@ -1,22 +1,12 @@
 (() => {
   const observedRoots = new WeakSet();
-  // Shadow-DOM variant of hide-podcast-suggestions.css, which handles the
-  // light DOM but cannot cross shadow boundaries; every open shadow root
-  // gets its own copy. :host-context replaces that file's html[...] gate,
-  // since a descendant combinator cannot see <html> from inside a shadow
-  // tree. Keep the two in sync.
-  const hidingCss = `
-a[role="button"][href="/podcasts"],
-li:has(a[role="button"][href="/podcasts"]) {
-  display: none !important;
-}
-
-:host-context(html[data-hide-podcast-suggestions]) [role="group"][aria-label*="podcast" i],
-:host-context(html[data-hide-podcast-suggestions]) podcast-featured-play,
-:host-context(html[data-hide-podcast-suggestions]) [primary-href^="/podcasts/"],
-:host-context(html[data-hide-podcast-suggestions]) music-shoveler[primary-text*="podcast" i],
-:host-context(html[data-hide-podcast-suggestions]) music-container:not(:has(music-container)):has(music-shoveler[primary-text*="podcast" i]),
-:host-context(html[data-hide-podcast-suggestions]) music-container:has([primary-href^="/podcasts/"]):not(:has([primary-href]:not([primary-href^="/podcasts/"]))) {
+  const alwaysHiddenAttribute = "data-podcast-hider-always-hidden";
+  const routeHiddenAttribute = "data-podcast-hider-hidden";
+  // hide-podcast-suggestions.css handles the light DOM. A shadow root gets
+  // this small rule only after podcast content appears inside it.
+  const shadowHidingCss = `
+[${alwaysHiddenAttribute}],
+:host-context(html[data-hide-podcast-suggestions]) [${routeHiddenAttribute}] {
   display: none !important;
 }
 `;
@@ -29,6 +19,77 @@ li:has(a[role="button"][href="/podcasts"]) {
       "data-hide-podcast-suggestions",
       !onPodcastPage
     );
+  }
+
+  function addMatches(elements, root, selector) {
+    root.querySelectorAll(selector).forEach((element) => elements.add(element));
+  }
+
+  function syncMarkers(root, attribute, desiredElements) {
+    root.querySelectorAll(`[${attribute}]`).forEach((element) => {
+      if (!desiredElements.has(element)) {
+        element.removeAttribute(attribute);
+      }
+    });
+
+    for (const element of desiredElements) {
+      if (!element.hasAttribute(attribute)) {
+        element.setAttribute(attribute, "");
+      }
+    }
+  }
+
+  function markPodcastContent(root) {
+    const alwaysHidden = new Set();
+    const routeHidden = new Set();
+
+    root
+      .querySelectorAll('a[role="button"][href="/podcasts"]')
+      .forEach((link) => {
+        alwaysHidden.add(link);
+        const item = link.closest("li");
+        if (item) {
+          alwaysHidden.add(item);
+        }
+      });
+
+    addMatches(
+      routeHidden,
+      root,
+      '[role="group"][aria-label*="podcast" i]'
+    );
+    addMatches(routeHidden, root, "podcast-featured-play");
+    addMatches(routeHidden, root, '[primary-href^="/podcasts/"]');
+    addMatches(
+      routeHidden,
+      root,
+      'music-shoveler[primary-text*="podcast" i]'
+    );
+
+    root.querySelectorAll("music-container").forEach((container) => {
+      const containsContainer = container.querySelector("music-container");
+      const podcastShoveler = container.querySelector(
+        'music-shoveler[primary-text*="podcast" i]'
+      );
+      if (!containsContainer && podcastShoveler) {
+        routeHidden.add(container);
+      }
+
+      const podcastCard = container.querySelector(
+        '[primary-href^="/podcasts/"]'
+      );
+      const nonPodcastCard = container.querySelector(
+        '[primary-href]:not([primary-href^="/podcasts/"])'
+      );
+      if (podcastCard && !nonPodcastCard) {
+        routeHidden.add(container);
+      }
+    });
+
+    syncMarkers(root, alwaysHiddenAttribute, alwaysHidden);
+    syncMarkers(root, routeHiddenAttribute, routeHidden);
+
+    return alwaysHidden.size > 0 || routeHidden.size > 0;
   }
 
   function scan(root) {
@@ -51,19 +112,30 @@ li:has(a[role="button"][href="/podcasts"]) {
     observedRoots.add(root);
 
     let style = null;
-    if (root instanceof ShadowRoot) {
-      style = document.createElement("style");
-      style.textContent = hidingCss;
-      root.append(style);
-    }
-
-    scan(root);
-
-    new MutationObserver((mutations) => {
-      if (style && !style.isConnected) {
-        root.append(style);
+    const reconcile = () => {
+      const hasPodcastContent = markPodcastContent(root);
+      if (!(root instanceof ShadowRoot)) {
+        return;
       }
 
+      if (!hasPodcastContent) {
+        style?.remove();
+        return;
+      }
+
+      if (!style) {
+        style = document.createElement("style");
+        style.textContent = shadowHidingCss;
+      }
+      if (!style.isConnected) {
+        root.append(style);
+      }
+    };
+
+    scan(root);
+    reconcile();
+
+    new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         if (mutation.type === "attributes") {
           scan(mutation.target);
@@ -76,11 +148,17 @@ li:has(a[role="button"][href="/podcasts"]) {
           }
         }
       }
+      reconcile();
     }).observe(root, {
-      // attachShadow fires no mutation record, so rescanning on these
-      // attribute changes is the only path that rediscovers shadow roots
-      // attached after their host was first scanned.
-      attributeFilter: ["aria-label", "role"],
+      // attachShadow fires no mutation record, so attribute changes on a host
+      // let us find shadow roots attached after the host was first scanned.
+      attributeFilter: [
+        "aria-label",
+        "href",
+        "primary-href",
+        "primary-text",
+        "role"
+      ],
       attributes: true,
       childList: true,
       subtree: true
