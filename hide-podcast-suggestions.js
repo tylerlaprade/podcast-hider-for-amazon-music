@@ -119,12 +119,19 @@
 
     let style = null;
     let scheduled = false;
+    let rafId = 0;
+    let timerId = 0;
     let lastFullDiscoverAt = 0;
     const pendingDiscover = new Set();
     // attachShadow emits no mutation. A full walk catches roots attached
     // after their host was first seen; throttle so attribute storms cannot
     // reintroduce a querySelectorAll("*") on every record.
     const fullDiscoverIntervalMs = 1000;
+    // rAF never fires while the document is hidden, and Amazon Music keeps
+    // mutating in background tabs for hours. The timer keeps the queue
+    // draining there. Audible tabs are exempt from background timer
+    // throttling, so keep the interval long; nothing is visible anyway.
+    const flushFallbackMs = 2000;
 
     const reconcile = () => {
       const hasPodcastContent = markPodcastContent(root);
@@ -151,8 +158,22 @@
     // what hung the renderer under 1.1.0-era load.
     const flush = () => {
       scheduled = false;
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+
+      // Pause, don't release: reconciling a detached root can re-append the
+      // style forever, but the observer must survive so a recycled host
+      // resumes marking on reattachment. Once Amazon drops its references
+      // the whole cluster is collectable despite the live registration.
+      if (root instanceof ShadowRoot && !root.host.isConnected) {
+        pendingDiscover.clear();
+        return;
+      }
+
       for (const node of pendingDiscover) {
-        discoverShadowRoots(node);
+        if (node.isConnected) {
+          discoverShadowRoots(node);
+        }
       }
       pendingDiscover.clear();
 
@@ -170,7 +191,8 @@
         return;
       }
       scheduled = true;
-      requestAnimationFrame(flush);
+      rafId = requestAnimationFrame(flush);
+      timerId = setTimeout(flush, flushFallbackMs);
     };
 
     lastFullDiscoverAt = performance.now();
