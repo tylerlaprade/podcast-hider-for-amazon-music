@@ -92,12 +92,18 @@
     return alwaysHidden.size > 0 || routeHidden.size > 0;
   }
 
-  function scan(root) {
-    if (root.shadowRoot) {
-      observe(root.shadowRoot);
+  // Walk a subtree once for open shadow roots. Called on initial attach and
+  // for newly inserted nodes — not on every attribute tweak.
+  function discoverShadowRoots(node) {
+    if (node.nodeType === Node.ELEMENT_NODE && node.shadowRoot) {
+      observe(node.shadowRoot);
     }
 
-    root.querySelectorAll("*").forEach((element) => {
+    if (typeof node.querySelectorAll !== "function") {
+      return;
+    }
+
+    node.querySelectorAll("*").forEach((element) => {
       if (element.shadowRoot) {
         observe(element.shadowRoot);
       }
@@ -112,6 +118,14 @@
     observedRoots.add(root);
 
     let style = null;
+    let scheduled = false;
+    let lastFullDiscoverAt = 0;
+    const pendingDiscover = new Set();
+    // attachShadow emits no mutation. A full walk catches roots attached
+    // after their host was first seen; throttle so attribute storms cannot
+    // reintroduce a querySelectorAll("*") on every record.
+    const fullDiscoverIntervalMs = 1000;
+
     const reconcile = () => {
       const hasPodcastContent = markPodcastContent(root);
       if (!(root instanceof ShadowRoot)) {
@@ -132,26 +146,61 @@
       }
     };
 
-    scan(root);
+    // Coalesce discovery + marking to one pass per frame. Amazon's SPA
+    // emits many mutations per paint; running mark/scan for each one is
+    // what hung the renderer under 1.1.0-era load.
+    const flush = () => {
+      scheduled = false;
+      for (const node of pendingDiscover) {
+        discoverShadowRoots(node);
+      }
+      pendingDiscover.clear();
+
+      const now = performance.now();
+      if (now - lastFullDiscoverAt >= fullDiscoverIntervalMs) {
+        lastFullDiscoverAt = now;
+        discoverShadowRoots(root);
+      }
+
+      reconcile();
+    };
+
+    const schedule = () => {
+      if (scheduled) {
+        return;
+      }
+      scheduled = true;
+      requestAnimationFrame(flush);
+    };
+
+    lastFullDiscoverAt = performance.now();
+    discoverShadowRoots(root);
     reconcile();
 
     new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         if (mutation.type === "attributes") {
-          scan(mutation.target);
+          // Cheap host-only check for a shadow attached after first scan.
+          const target = mutation.target;
+          if (
+            target.nodeType === Node.ELEMENT_NODE &&
+            target.shadowRoot
+          ) {
+            observe(target.shadowRoot);
+          }
           continue;
         }
 
         for (const node of mutation.addedNodes) {
           if (node.nodeType === Node.ELEMENT_NODE) {
-            scan(node);
+            pendingDiscover.add(node);
           }
         }
       }
-      reconcile();
+      // Attribute changes (primary-href, aria-label, …) still need a re-mark
+      // so recycled cards unhide when they become music content.
+      schedule();
     }).observe(root, {
-      // attachShadow fires no mutation record, so attribute changes on a host
-      // let us find shadow roots attached after the host was first scanned.
       attributeFilter: [
         "aria-label",
         "href",
